@@ -25,6 +25,8 @@ minimumReleaseAgeExclude:
   - seroval-plugins@1.7.0
   - miniflare@4.20260603.0
   - wrangler@4.98.0
+  # Fixes a critical advisory and is not yet older than the minimum release age
+  - cross-spawn@7.1.2
 allowBuilds:
   '@parcel/watcher': true
   better-sqlite3: true
@@ -61,6 +63,7 @@ overrides:
   'browserslist@4': '4.29.3'
   'compression@1': '1.8.2'
   'cookie@0.6': '0.7.2'
+  'cross-spawn@7': '7.1.2'
   'debug@4': '4.4.3'
   'defu@6': '6.1.5'
   'devalue@5': '5.9.4'
