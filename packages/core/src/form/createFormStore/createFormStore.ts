@@ -1,6 +1,7 @@
 import type * as v from 'valibot';
-import { type FieldSchema, initializeFieldStore } from '../../field/index.ts';
+import { initializeFieldStore } from '../../field/index.ts';
 import { createSignal } from '../../framework/index.ts';
+import { describeValibotSchema } from '../../schema/index.ts';
 import type {
   EmptyInput,
   FormConfig,
@@ -48,11 +49,11 @@ export function createFormStore(
   store.isSubmitted = createSignal(false);
   store.isValidating = createSignal(false);
 
-  // Initialize field store hierarchy from schema
+  // Initialize field store hierarchy from schema node
   initializeFieldStore(
     store as InternalFormStore,
     store,
-    config.schema as FieldSchema,
+    describeValibotSchema(config.schema),
     config.initialInput,
     []
   );

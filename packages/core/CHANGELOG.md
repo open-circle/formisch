@@ -2,6 +2,12 @@
 
 All notable changes to the library will be documented in this file.
 
+## vX.X.X (Month DD, YYYY)
+
+- Add library-independent `SchemaNode` types and `describeValibotSchema` so that field store initialization, field arrays and `decodeFormData` read the schema structure without inspecting Valibot schemas directly (issue #2)
+- Change `schema` of internal field stores to the schema node of the field instead of its Valibot schema
+- Remove internal `FieldSchema` type
+
 ## v1.1.0 (October 31, 2026)
 
 - Add HonoX framework adapter and `@formisch/core/honox` build output that reuses the React signal implementation (issue #175)
