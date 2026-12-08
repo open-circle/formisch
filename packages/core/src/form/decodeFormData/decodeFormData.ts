@@ -1,4 +1,5 @@
-import type { FormSchema } from '../../types/index.ts';
+import { describeValibotSchema, unwrapSchemaNode } from '../../schema/index.ts';
+import type { FormSchema, SchemaNode } from '../../types/index.ts';
 
 // Matches decimal number with optional sign, fraction and exponent (e.g. "42",
 // "-7", "+0.5", ".5", "1.5e3"), rejecting junk like hex or "Infinity"
@@ -26,45 +27,6 @@ const ISO_DATE_TIME_REGEX =
 const MAX_ARRAY_LENGTH = 5000;
 
 /**
- * Internal schema type with the structural properties that are read while
- * traversing a Valibot schema.
- */
-interface InternalSchema {
-  readonly type: string;
-  readonly wrapped?: InternalSchema;
-  readonly getter?: (input: undefined) => InternalSchema;
-  readonly entries?: Record<string, InternalSchema>;
-  readonly item?: InternalSchema;
-  readonly items?: InternalSchema[];
-  readonly options?: InternalSchema[];
-}
-
-/**
- * Unwraps wrapper and lazy schemas until a concrete schema is reached.
- *
- * @param schema The schema to unwrap.
- *
- * @returns The unwrapped schema.
- */
-function unwrapSchema(schema: InternalSchema): InternalSchema {
-  switch (schema.type) {
-    case 'exact_optional':
-    case 'nullable':
-    case 'nullish':
-    case 'optional':
-    case 'undefinedable':
-    case 'non_nullable':
-    case 'non_nullish':
-    case 'non_optional':
-      return unwrapSchema(schema.wrapped!);
-    case 'lazy':
-      return unwrapSchema(schema.getter!(undefined));
-    default:
-      return schema;
-  }
-}
-
-/**
  * Returns the child schema for the given key by traversing objects, arrays,
  * tuples and schema options. Returns `undefined` if no child schema is found.
  *
@@ -74,47 +36,35 @@ function unwrapSchema(schema: InternalSchema): InternalSchema {
  * @returns The child schema or `undefined`.
  */
 function getChildSchema(
-  schema: InternalSchema | undefined,
+  schema: SchemaNode | undefined,
   key: string | number
-): InternalSchema | undefined {
+): SchemaNode | undefined {
   if (schema) {
     // Unwrap schema before reading its structure
-    const unwrapped = unwrapSchema(schema);
+    const unwrapped = unwrapSchemaNode(schema);
 
     // If schema is object, return entry schema
-    if (
-      unwrapped.type === 'object' ||
-      unwrapped.type === 'loose_object' ||
-      unwrapped.type === 'strict_object'
-    ) {
-      return unwrapped.entries![key];
+    if (unwrapped.kind === 'object') {
+      return unwrapped.entries[key];
     }
 
     // If schema is array, return item schema
-    if (unwrapped.type === 'array') {
+    if (unwrapped.kind === 'array') {
       return unwrapped.item;
     }
 
     // If schema is tuple, return item schema at index
-    if (
-      unwrapped.type === 'tuple' ||
-      unwrapped.type === 'loose_tuple' ||
-      unwrapped.type === 'strict_tuple'
-    ) {
-      return unwrapped.items![key as number];
+    if (unwrapped.kind === 'tuple') {
+      return unwrapped.items[key as number];
     }
 
     // If schema has options, return first matching child schema
-    if (
-      unwrapped.type === 'union' ||
-      unwrapped.type === 'intersect' ||
-      unwrapped.type === 'variant'
-    ) {
+    if (unwrapped.kind === 'options') {
       // Hint: The first matching option is used. For a union or variant where
       // the same key has different types across options, the value is decoded
       // based on the first option, since the matching branch is only known
       // during validation.
-      for (const option of unwrapped.options!) {
+      for (const option of unwrapped.options) {
         const childSchema = getChildSchema(option, key);
         if (childSchema !== undefined) {
           return childSchema;
@@ -218,15 +168,16 @@ function decodeBigint(value: string): bigint | string | null | undefined {
  */
 function decodeValue(
   value: FormDataEntryValue,
-  schema: InternalSchema | undefined
+  schema: SchemaNode | undefined
 ): unknown {
   // Non-string values (files) and unknown schemas are returned unchanged
   if (typeof value !== 'string' || !schema) {
     return value;
   }
 
-  // Decode value based on concrete schema type
-  switch (unwrapSchema(schema).type) {
+  // Decode value based on value type of concrete schema
+  const unwrapped = unwrapSchemaNode(schema);
+  switch (unwrapped.kind === 'value' ? unwrapped.type : undefined) {
     case 'number':
       return decodeNumber(value);
     case 'boolean':
@@ -250,50 +201,42 @@ function decodeValue(
  * @param key The key of the value within its parent.
  */
 function fillDefaults(
-  schema: InternalSchema,
+  schema: SchemaNode,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   parent: any,
   key: string | number
 ): void {
   // Unwrap schema before reading its structure
-  const unwrappedSchema = unwrapSchema(schema);
+  const unwrappedSchema = unwrapSchemaNode(schema);
 
   // If schema is boolean, default absent (unchecked checkbox) values to `false`
   // Hint: Only `undefined` is treated as absent so that a decoded `null` (e.g.
   // from a nullable boolean) is preserved instead of being coerced to `false`.
-  if (unwrappedSchema.type === 'boolean') {
+  if (unwrappedSchema.kind === 'value' && unwrappedSchema.type === 'boolean') {
     if (parent[key] === undefined) {
       parent[key] = false;
     }
 
     // Otherwise, if schema is array, default absent arrays and complete items
-  } else if (unwrappedSchema.type === 'array') {
+  } else if (unwrappedSchema.kind === 'array') {
     if (Array.isArray(parent[key])) {
       for (let index = 0; index < parent[key].length; index++) {
-        fillDefaults(unwrappedSchema.item!, parent[key], index);
+        fillDefaults(unwrappedSchema.item, parent[key], index);
       }
     } else {
       parent[key] = [];
     }
 
     // Otherwise, if schema is tuple, complete items of present tuples
-  } else if (
-    unwrappedSchema.type === 'tuple' ||
-    unwrappedSchema.type === 'loose_tuple' ||
-    unwrappedSchema.type === 'strict_tuple'
-  ) {
+  } else if (unwrappedSchema.kind === 'tuple') {
     if (Array.isArray(parent[key])) {
-      for (let index = 0; index < unwrappedSchema.items!.length; index++) {
-        fillDefaults(unwrappedSchema.items![index], parent[key], index);
+      for (let index = 0; index < unwrappedSchema.items.length; index++) {
+        fillDefaults(unwrappedSchema.items[index], parent[key], index);
       }
     }
 
     // Otherwise, if schema is object, complete present entries
-  } else if (
-    unwrappedSchema.type === 'object' ||
-    unwrappedSchema.type === 'loose_object' ||
-    unwrappedSchema.type === 'strict_object'
-  ) {
+  } else if (unwrappedSchema.kind === 'object') {
     if (parent[key] && typeof parent[key] === 'object') {
       for (const entryKey in unwrappedSchema.entries) {
         fillDefaults(unwrappedSchema.entries[entryKey], parent[key], entryKey);
@@ -308,12 +251,8 @@ function fillDefaults(
     // option may reject the extra keys though, so reliably decoding such a
     // variant would require resolving its branch via the discriminator, which
     // is not possible before validation.
-  } else if (
-    unwrappedSchema.type === 'union' ||
-    unwrappedSchema.type === 'intersect' ||
-    unwrappedSchema.type === 'variant'
-  ) {
-    for (const option of unwrappedSchema.options!) {
+  } else if (unwrappedSchema.kind === 'options') {
+    for (const option of unwrappedSchema.options) {
       fillDefaults(option, parent, key);
     }
   }
@@ -321,7 +260,7 @@ function fillDefaults(
 
 /**
  * Decodes the entries of a form data object into nested form values using the
- * Valibot schema as the source of truth. Information that is lost during the
+ * structure of the schema as the source of truth. Information that is lost during the
  * transfer via HTTP, like numbers, booleans, dates and unchecked checkboxes,
  * is restored based on the schema.
  *
@@ -340,6 +279,9 @@ export function decodeFormData<TSchema extends FormSchema>(
 ): unknown {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const values: any = {};
+
+  // Describe structure of schema
+  const schemaNode = describeValibotSchema(schema);
 
   // Build nested values from form data entries
   formData.forEach((value, key) => {
@@ -360,7 +302,7 @@ export function decodeFormData<TSchema extends FormSchema>(
     ) {
       // Create temporary references for parent value and schema
       let parentValue = values;
-      let parentSchema: InternalSchema | undefined = schema as InternalSchema;
+      let parentSchema: SchemaNode | undefined = schemaNode;
 
       // Traverse path segments and build nested structure based on schema
       for (let index = 0; index < path.length; index++) {
@@ -397,10 +339,10 @@ export function decodeFormData<TSchema extends FormSchema>(
 
         // If segment is last one, set or append decoded value
         if (index === path.length - 1) {
-          const unwrappedSchema = childSchema && unwrapSchema(childSchema);
+          const unwrappedSchema = childSchema && unwrapSchemaNode(childSchema);
 
           // If schema is dynamic array, append decoded item
-          if (unwrappedSchema && unwrappedSchema.type === 'array') {
+          if (unwrappedSchema && unwrappedSchema.kind === 'array') {
             parentValue[segment] ??= [];
             parentValue[segment].push(decodeValue(value, unwrappedSchema.item));
 
@@ -413,14 +355,10 @@ export function decodeFormData<TSchema extends FormSchema>(
         } else {
           if (parentValue[segment] == null) {
             // Create array for array and tuple schemas, object otherwise
-            const schemaType = childSchema && unwrapSchema(childSchema).type;
+            const schemaKind =
+              childSchema && unwrapSchemaNode(childSchema).kind;
             parentValue[segment] =
-              schemaType === 'array' ||
-              schemaType === 'tuple' ||
-              schemaType === 'loose_tuple' ||
-              schemaType === 'strict_tuple'
-                ? []
-                : {};
+              schemaKind === 'array' || schemaKind === 'tuple' ? [] : {};
 
             // Otherwise, stop on conflicting scalar value to avoid writing a
             // property to a non-object, which throws in strict mode
@@ -435,7 +373,7 @@ export function decodeFormData<TSchema extends FormSchema>(
   });
 
   // Fill in default values that are lost during transfer
-  fillDefaults(schema as InternalSchema, { values }, 'values');
+  fillDefaults(schemaNode, { values }, 'values');
 
   return values;
 }

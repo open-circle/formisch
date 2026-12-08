@@ -35,7 +35,7 @@ export function setInitialFieldInput(
       // instead of growing them (they have no `item` schema to initialize
       // additional children, unlike dynamic arrays)
       const length =
-        internalFieldStore.schema.type === 'array'
+        internalFieldStore.schema.kind === 'array'
           ? (initialArrayInput as unknown[]).length
           : internalFieldStore.children.length;
 
