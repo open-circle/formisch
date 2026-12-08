@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { describe, expect, test } from 'vitest';
 import type { Schema } from '../../types/index.ts';
+import { findFunctionPaths } from '../../vitest/index.ts';
 import { describeValibotSchema } from './describeValibotSchema.ts';
 
 describe('describeValibotSchema', () => {
@@ -143,21 +144,25 @@ describe('describeValibotSchema', () => {
         expect(node.kind).toBe('nullish');
         if (node.kind === 'nullish') {
           expect(node.wrapped).toStrictEqual({ kind: 'value', type: 'string' });
-          expect(node.getDefault()).toBeUndefined();
+          expect(node.default).toBeUndefined();
         }
       }
     });
 
-    test('should return static default', () => {
-      const node = describeValibotSchema(v.optional(v.string(), 'foo'));
-      expect(node.kind === 'nullish' && node.getDefault()).toBe('foo');
+    test('should store static default as value', () => {
+      expect(
+        describeValibotSchema(v.optional(v.string(), 'foo'))
+      ).toStrictEqual({
+        kind: 'nullish',
+        wrapped: { kind: 'value', type: 'string' },
+        default: 'foo',
+      });
     });
 
-    test('should evaluate dynamic default on each call', () => {
-      let count = 0;
-      const node = describeValibotSchema(v.optional(v.number(), () => ++count));
-      expect(node.kind === 'nullish' && node.getDefault()).toBe(1);
-      expect(node.kind === 'nullish' && node.getDefault()).toBe(2);
+    test('should keep dynamic default as function', () => {
+      const getDefault = (): number => 1;
+      const node = describeValibotSchema(v.optional(v.number(), getDefault));
+      expect(node.kind === 'nullish' && node.default).toBe(getDefault);
     });
 
     test('should omit non-nullish wrappers', () => {
@@ -274,11 +279,43 @@ describe('describeValibotSchema', () => {
       const node = describeValibotSchema(schema);
       if (node.kind !== 'object') throw new Error('Expected object');
       const name = node.entries.name;
-      expect(name.kind === 'nullish' && name.getDefault()).toBe('foo');
+      expect(name.kind === 'nullish' && name.default).toBe('foo');
       expect(node.entries.tags).toStrictEqual({
         kind: 'array',
         item: { kind: 'value', type: 'string' },
       });
+    });
+
+    test('should describe lazy schema of JSON copy as unsupported', () => {
+      const schema = JSON.parse(
+        JSON.stringify(v.object({ name: v.lazy(() => v.string()) }))
+      ) as Schema;
+      const node = describeValibotSchema(schema);
+      expect(node.kind === 'object' && node.entries.name).toStrictEqual({
+        kind: 'unsupported',
+        type: 'lazy',
+      });
+    });
+
+    test('should describe JSON copy without functions', () => {
+      // Hint: Qwik cannot serialize plain functions, so the schema nodes that
+      // the form store keeps must be plain data
+      const schema = JSON.parse(
+        JSON.stringify(
+          v.object({
+            name: v.optional(v.string(), 'foo'),
+            date: v.optional(v.date(), () => new Date()),
+            user: v.nullish(v.object({ age: v.optional(v.number()) })),
+            items: v.array(
+              v.lazy(() => v.object({ label: v.optional(v.string()) }))
+            ),
+            option: v.union([v.string(), v.optional(v.number(), 1)]),
+          })
+        )
+      ) as Schema;
+      expect(findFunctionPaths(describeValibotSchema(schema))).toStrictEqual(
+        []
+      );
     });
   });
 });

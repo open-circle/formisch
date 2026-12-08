@@ -63,6 +63,38 @@ export function createTestStore<TSchema extends FormSchema>(
 }
 
 /**
+ * Returns the paths of all functions reachable from a value. Used to check that
+ * data kept in the form store stays serializable, since Qwik cannot serialize
+ * plain functions.
+ *
+ * @param value The value to search.
+ * @param path The path of the value.
+ * @param seen The objects that were already searched.
+ *
+ * @returns The paths of all reachable functions.
+ */
+export function findFunctionPaths(
+  value: unknown,
+  path: string = '$',
+  seen: Set<object> = new Set<object>()
+): string[] {
+  if (typeof value === 'function') {
+    return [path];
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) {
+    return [];
+  }
+  seen.add(value);
+  return Object.keys(value).flatMap((key) =>
+    findFunctionPaths(
+      (value as Record<string, unknown>)[key],
+      `${path}.${key}`,
+      seen
+    )
+  );
+}
+
+/**
  * Creates an object path item for testing validation issues.
  *
  * @param key The object key.

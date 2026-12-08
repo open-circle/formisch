@@ -88,12 +88,15 @@ export interface NullishSchemaNode {
    */
   readonly wrapped: SchemaNode;
   /**
-   * Returns the default value, or `undefined` if there is none.
+   * The default value, or `undefined` if there is none. A function is called
+   * to compute a dynamic default (e.g. the current date) each time a field is
+   * initialized.
    *
-   * Hint: This is a function so that dynamic defaults (e.g. the current date)
-   * are evaluated each time a field is initialized.
+   * Hint: A static default is stored as a value instead of a function, so that
+   * schema nodes stay serializable. Qwik serializes the form store and cannot
+   * serialize plain functions.
    */
-  readonly getDefault: () => unknown;
+  readonly default?: unknown;
 }
 
 /**
@@ -114,6 +117,10 @@ export interface OptionsSchemaNode {
 /**
  * Lazy schema node interface. Describes a recursive schema whose structure is
  * only resolved on demand.
+ *
+ * Hint: The getter is a function, so a lazy node cannot be serialized. A lazy
+ * schema without getter (e.g. in the JSON copy of a schema that Qwik uses) is
+ * described as unsupported instead.
  */
 export interface LazySchemaNode {
   /**

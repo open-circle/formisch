@@ -16,7 +16,6 @@ describe('unwrapSchemaNode', () => {
       unwrapSchemaNode({
         kind: 'nullish',
         wrapped: value,
-        getDefault: () => undefined,
       })
     ).toBe(value);
   });
@@ -32,7 +31,6 @@ describe('unwrapSchemaNode', () => {
         getter: () => ({
           kind: 'nullish',
           wrapped: { kind: 'lazy', getter: () => value },
-          getDefault: () => undefined,
         }),
       })
     ).toBe(value);

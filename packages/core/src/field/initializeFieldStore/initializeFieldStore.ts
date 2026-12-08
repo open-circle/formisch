@@ -1,4 +1,4 @@
-import { createId, createSignal, framework } from '../../framework/index.ts';
+import { createId, createSignal } from '../../framework/index.ts';
 import type {
   EmptyInput,
   FieldElement,
@@ -33,12 +33,7 @@ export function initializeFieldStore(
     throw new Error(`"${schema.type}" schema is not supported`);
 
     // Otherwise, if schema is lazy, unwrap and initialize
-    // Hint: Qwik serializes the form store, so the schema is passed as a JSON
-    // copy that cannot hold the getter of a lazy schema.
   } else if (schema.kind === 'lazy') {
-    if (framework === 'qwik') {
-      throw new Error('"lazy" schema is not supported');
-    }
     initializeFieldStore(
       internalFormStore,
       internalFieldStore,
@@ -54,7 +49,11 @@ export function initializeFieldStore(
       internalFormStore,
       internalFieldStore,
       schema.wrapped,
-      initialInput === undefined ? schema.getDefault() : initialInput,
+      initialInput !== undefined
+        ? initialInput
+        : typeof schema.default === 'function'
+          ? schema.default()
+          : schema.default,
       path,
       true
     );

@@ -1,4 +1,3 @@
-import * as v from 'valibot';
 import type { Schema, SchemaNode } from '../../types/index.ts';
 
 /**
@@ -13,6 +12,7 @@ interface ValibotSchema {
   readonly item?: ValibotSchema;
   readonly items?: ValibotSchema[];
   readonly options?: ValibotSchema[];
+  readonly default?: unknown;
 }
 
 /**
@@ -66,6 +66,8 @@ function createSchemaNode(schema: ValibotSchema): SchemaNode {
       };
 
     // Wrappers that accept `null` or `undefined` keep their default
+    // Hint: The default is copied as is, so a static default stays a value and
+    // the node only contains a function if the default itself is one.
     case 'exact_optional':
     case 'nullable':
     case 'nullish':
@@ -74,7 +76,7 @@ function createSchemaNode(schema: ValibotSchema): SchemaNode {
       return {
         kind: 'nullish',
         wrapped: describeValibotSchema(schema.wrapped as Schema),
-        getDefault: () => v.getDefault(schema as unknown as Schema),
+        default: schema.default,
       };
 
     // Wrappers that reject `null` or `undefined` do not change the structure
@@ -97,12 +99,18 @@ function createSchemaNode(schema: ValibotSchema): SchemaNode {
       };
 
     // Lazy schemas are resolved on demand to support recursive schemas
-    case 'lazy':
+    // Hint: A lazy schema without getter (e.g. in the JSON copy of a schema
+    // that Qwik uses) cannot be resolved and is therefore unsupported.
+    case 'lazy': {
+      const getter = schema.getter;
+      if (!getter) {
+        return { kind: 'unsupported', type: 'lazy' };
+      }
       return {
         kind: 'lazy',
-        getter: () =>
-          describeValibotSchema(schema.getter!(undefined) as Schema),
+        getter: () => describeValibotSchema(getter(undefined) as Schema),
       };
+    }
 
     // Schemas that cannot be represented by field stores
     case 'object_with_rest':
