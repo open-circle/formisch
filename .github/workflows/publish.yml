@@ -21,6 +21,7 @@ jobs:
     name: Publish Angular to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -48,6 +49,7 @@ jobs:
     name: Publish HonoX to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -75,6 +77,7 @@ jobs:
     name: Publish Preact to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -102,6 +105,7 @@ jobs:
     name: Publish Qwik to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -129,6 +133,7 @@ jobs:
     name: Publish React to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -156,6 +161,7 @@ jobs:
     name: Publish React Native to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -183,6 +189,7 @@ jobs:
     name: Publish Solid to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -214,6 +221,7 @@ jobs:
     name: Publish Svelte to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -241,6 +249,7 @@ jobs:
     name: Publish Vue to NPM
     needs: default_ci
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
