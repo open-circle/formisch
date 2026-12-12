@@ -1,29 +1,61 @@
 name: Publish
 
+# The release script dispatches once for all tags on the same commit.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    name: Find unpublished releases
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.releases.outputs.packages }}
+    steps:
+      - name: Checkout repository with release tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Check GitHub releases and npm versions
+        id: releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/src/prepare-publish.ts
+
   default_ci:
     name: Run default CI of repository
+    needs: prepare
+    if: needs.prepare.outputs.packages != '[]'
     uses: $/.github/workflows/ci.yml
     # Required by the change detection job of the called workflow
     permissions:
       contents: read
       pull-requests: read
 
-  angular_npm:
-    name: Publish Angular to NPM
-    needs: default_ci
+  publish:
+    name: Publish @formisch/${{ matrix.package.framework }} to npm
+    needs: [prepare, default_ci]
+    if: needs.prepare.outputs.packages != '[]'
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.prepare.outputs.packages) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,235 +63,16 @@ jobs:
           persist-credentials: false
       - name: Setup environment
         uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/angular
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/angular
-        continue-on-error: true
-
-  honox_npm:
-    name: Publish HonoX to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/honox
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/honox
-        continue-on-error: true
-
-  preact_npm:
-    name: Publish Preact to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/preact
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/preact
-        continue-on-error: true
-
-  qwik_npm:
-    name: Publish Qwik to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/qwik
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/qwik
-        continue-on-error: true
-
-  react_npm:
-    name: Publish React to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/react
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/react
-        continue-on-error: true
-
-  react_native_npm:
-    name: Publish React Native to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/react-native
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/react-native
-        continue-on-error: true
-
-  solid_npm:
-    name: Publish Solid to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      # The Solid 2 build is shipped as `@formisch/solid/v2`
+      # The Solid 2 build is shipped as `@formisch/solid/v2`.
       - name: Build Solid 2 library
+        if: matrix.package.framework == 'solid'
         run: pnpm build
         working-directory: frameworks/solid-2
       - name: Build library
         run: pnpm build
-        working-directory: frameworks/solid
+        working-directory: frameworks/${{ matrix.package.framework }}
       - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/solid
-        continue-on-error: true
-
-  svelte_npm:
-    name: Publish Svelte to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/svelte
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/svelte
-        continue-on-error: true
-
-  vue_npm:
-    name: Publish Vue to NPM
-    needs: default_ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup environment
-        uses: $/.github/actions/environment
-      - name: Build library
-        run: pnpm build
-        working-directory: frameworks/vue
-      - name: Publish library
-        run: |
-          # Resolve dist-tag from version: stable releases and the v1.0.0 release
-          # candidates go to "latest"; all other prereleases (e.g. later rc, beta,
-          # next) publish under their own tag so they never override a stable.
-          TAG=$(node -p "(() => { const [b, p] = require('./package.json').version.split('-'); const id = p?.split('.')[0]; return !id || (b === '1.0.0' && id === 'rc') ? 'latest' : id; })()")
-          npm publish --access public --tag "$TAG"
-        working-directory: frameworks/vue
-        continue-on-error: true
+        env:
+          TAG: ${{ matrix.package.distTag }}
+        run: npm publish --access public --tag "$TAG"
+        working-directory: frameworks/${{ matrix.package.framework }}

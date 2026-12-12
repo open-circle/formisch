@@ -1,15 +1,17 @@
-import { execSync } from 'child_process';
 import dotenv from 'dotenv';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   createGitHubRelease,
   extractReleaseBody,
   getFolderNames,
+  getGitHubClient,
+  getGitHubConfig,
   getProjectRoot,
   hasGitHubRelease,
   readPackageJson,
-} from './utils';
+} from './utils/index.ts';
 
 // Load environment variables
 dotenv.config({ path: '.env.local', override: true });
@@ -100,16 +102,23 @@ function generateReleaseBody(
 async function createReleases() {
   console.log('🚀 Starting framework release creation...\n');
 
-  // Check if all local commits are pushed
-  const unpushed = execSync('git log --oneline origin/main..HEAD', {
-    cwd: ROOT_DIR,
-    encoding: 'utf-8',
+  // Use the same commit for the local changelogs, release tags and workflow.
+  const octokit = getGitHubClient();
+  const { owner, repo } = getGitHubConfig();
+  const { data: branch } = await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch: 'main',
   });
-  if (unpushed.trim()) {
-    console.log(
-      '⚠️  There are local commits that are not pushed to GitHub.\n   Please push all commits before creating releases.\n'
+  const gitOptions = { cwd: ROOT_DIR, encoding: 'utf8' } as const;
+  const commit = execSync('git rev-parse HEAD', gitOptions).trim();
+  if (
+    commit !== branch.commit.sha ||
+    execSync('git status --porcelain -- frameworks', gitOptions).trim()
+  ) {
+    throw new Error(
+      'Run from the latest main commit with clean framework files.'
     );
-    return;
   }
 
   // Read package versions
@@ -130,7 +139,7 @@ async function createReleases() {
     `🔍 Found ${frameworks.length} framework(s): ${frameworks.join(', ')}\n`
   );
 
-  let createdCount = 0;
+  const createdTags: string[] = [];
   let skippedCount = 0;
   let failedCount = 0;
 
@@ -196,8 +205,7 @@ async function createReleases() {
 
     // Finally, create GitHub release
     const success = await createGitHubRelease({
-      packageName: frameworkPackage.name,
-      version: frameworkPackage.version,
+      commit,
       tagName,
       releaseName: `v${frameworkPackage.version} (@formisch/${framework})`,
       body: releaseBody,
@@ -205,7 +213,7 @@ async function createReleases() {
 
     // Track results of release creation
     if (success) {
-      createdCount++;
+      createdTags.push(tagName);
     } else {
       failedCount++;
     }
@@ -216,11 +224,50 @@ async function createReleases() {
 
   // Display final results
   console.log('\n📊 Summary:');
-  console.log(`   ✅ Created: ${createdCount}`);
+  console.log(`   ✅ Created: ${createdTags.length}`);
   console.log(`   ⏭️  Skipped: ${skippedCount}`);
   console.log(`   ❌ Failed: ${failedCount}`);
+  if (failedCount) {
+    throw new Error(
+      'Release creation failed. Fix the errors and rerun before publishing.'
+    );
+  }
+
+  // GitHub ignores target_commitish if a tag already exists.
+  for (const tag of createdTags) {
+    const { data } = await octokit.repos.getCommit({ owner, repo, ref: tag });
+    if (data.sha !== commit) {
+      throw new Error(
+        `Tag ${tag} does not point to ${commit}. Publishing stopped.`
+      );
+    }
+  }
+
+  // One protected tag pins the entire batch, even if main advances.
+  const ref = createdTags[0];
+  if (ref) {
+    try {
+      await octokit.actions.createWorkflowDispatch({
+        owner,
+        repo,
+        workflow_id: 'publish.yml',
+        ref,
+      });
+    } catch (error) {
+      console.error(
+        `Retry with: gh workflow run publish.yml --repo ${owner}/${repo} --ref ${ref}`
+      );
+      throw error;
+    }
+    console.log(
+      `Approve the release deployment after CI: https://github.com/${owner}/${repo}/actions/workflows/publish.yml`
+    );
+  }
   console.log('\n✨ Done!');
 }
 
 // Run release creation script
-createReleases();
+createReleases().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});

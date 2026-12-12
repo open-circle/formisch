@@ -4,14 +4,9 @@ Maintenance and automation scripts for the Formisch repository.
 
 ## Setup
 
-1. Install dependencies: `pnpm install`
-2. Get a GitHub Personal Access Token with Contents (read/write) permissions
-3. Create `.env.local` with GitHub info:
-   ```
-   GITHUB_OWNER=fabian-hiller
-   GITHUB_REPO=formisch
-   GITHUB_PERSONAL_ACCESS_TOKEN=your_token_here
-   ```
+1. Run `pnpm install` at the repository root.
+2. Use a [GitHub token](https://github.com/settings/personal-access-tokens) for a repository administrator with **Contents** and **Actions** set to **Read and write** for `open-circle/formisch`. The script creates protected tags and dispatches the publish workflow.
+3. Copy `scripts/.env.local.example` to `scripts/.env.local` and set `GITHUB_PERSONAL_ACCESS_TOKEN`.
 
 ## Scripts
 
@@ -25,8 +20,22 @@ Displays current versions of all packages in the monorepo.
 
 ### Create Releases
 
+Run from a clean, up-to-date checkout of `main`.
+
 ```bash
 pnpm create-releases
 ```
 
-Creates GitHub releases for framework packages.
+The script creates a GitHub release for each new public framework version with release notes. It then starts [Publish](https://github.com/open-circle/formisch/actions/workflows/publish.yml) once using the first new tag. If there are no new releases, it skips dispatch.
+
+Publish checks all public framework releases tagged at that commit and skips versions already on npm. If any remain, CI runs once. Select **Review deployments** and approve the `release` environment for the batch. The packages publish in parallel.
+
+### Retry a batch
+
+If release creation fails, fix the error and rerun the script. If dispatch or publishing fails, start Publish again using any release tag from the batch. Replace `<tag>` with the actual tag.
+
+```bash
+gh workflow run publish.yml --repo open-circle/formisch --ref <tag>
+```
+
+Creating a release in the GitHub UI also requires a separate dispatch for its tag.
