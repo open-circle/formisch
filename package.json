@@ -45,7 +45,7 @@
     "@babel/plugin-syntax-class-properties": "^7.12.13",
     "@babel/plugin-syntax-jsx": "^7.27.1",
     "@trivago/prettier-plugin-sort-imports": "^5.2.2",
-    "cve-lite-cli": "^1.26.0",
+    "cve-lite-cli": "^1.45.0",
     "prettier": "^3.6.2",
     "prettier-plugin-svelte": "^3.4.0",
     "prettier-plugin-tailwindcss": "^0.6.14",
