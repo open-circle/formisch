@@ -1,5 +1,5 @@
+import { execSync } from 'child_process';
 import dotenv from 'dotenv';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -103,22 +103,32 @@ function generateReleaseBody(
 async function createReleases() {
   console.log('🚀 Starting framework release creation...\n');
 
-  // Use the same commit for the local changelogs, release tags and workflow.
+  // Get GitHub client and config
   const octokit = getGitHubClient();
   const { owner, repo } = getGitHubConfig();
+
+  // Get latest commit of main branch on GitHub
   const { data: branch } = await octokit.repos.getBranch({
     owner,
     repo,
     branch: 'main',
   });
-  const gitOptions = { cwd: ROOT_DIR, encoding: 'utf8' } as const;
-  const commit = execSync('git rev-parse HEAD', gitOptions).trim();
-  if (
-    commit !== branch.commit.sha ||
-    execSync('git status --porcelain -- frameworks', gitOptions).trim()
-  ) {
+
+  // Get local commit and uncommitted framework changes
+  const commit = execSync('git rev-parse HEAD', {
+    cwd: ROOT_DIR,
+    encoding: 'utf-8',
+  }).trim();
+  const changes = execSync('git status --porcelain -- frameworks', {
+    cwd: ROOT_DIR,
+    encoding: 'utf-8',
+  }).trim();
+
+  // If local state differs from main branch, throw error, because releases
+  // are tagged at the local commit and use its changelogs
+  if (commit !== branch.commit.sha || changes) {
     throw new Error(
-      'Run from the latest main commit with clean framework files.'
+      'Local commit must be the latest commit of main without uncommitted framework changes'
     );
   }
 
@@ -143,7 +153,7 @@ async function createReleases() {
   const releases: ReleaseConfig[] = [];
   let skippedCount = 0;
 
-  // Collect the entire batch before creating any releases.
+  // Collect releases of all frameworks before creating them
   for (const framework of frameworks) {
     // Create framework package path
     const frameworkPackagePath = path.join(
@@ -203,6 +213,7 @@ async function createReleases() {
       continue;
     }
 
+    // Finally, add release to batch
     releases.push({
       commit,
       tagName,
@@ -211,8 +222,8 @@ async function createReleases() {
     });
   }
 
-  // GitHub ignores target_commitish for existing tags. Check the full batch
-  // before attaching a release to any of them.
+  // If a tag already exists at another commit, throw error before creating
+  // any release, because GitHub ignores the target commit of existing tags
   if (releases.length) {
     const tags = await octokit.paginate(octokit.repos.listTags, {
       owner,
@@ -231,8 +242,14 @@ async function createReleases() {
 
   const createdTags: string[] = [];
   let failedCount = 0;
+
+  // Create each GitHub release sequentially
   for (const release of releases) {
-    if (await createGitHubRelease(release)) {
+    // Create GitHub release
+    const success = await createGitHubRelease(release);
+
+    // Track results of release creation
+    if (success) {
       createdTags.push(release.tagName);
     } else {
       failedCount++;
@@ -247,28 +264,17 @@ async function createReleases() {
   console.log(`   ✅ Created: ${createdTags.length}`);
   console.log(`   ⏭️  Skipped: ${skippedCount}`);
   console.log(`   ❌ Failed: ${failedCount}`);
+
+  // If a release failed, throw error to not publish an incomplete batch
   if (failedCount) {
     throw new Error(
-      'Release creation failed. Fix the errors and rerun before publishing.'
+      'Release creation failed. Fix the errors and rerun the script.'
     );
   }
 
-  // Recheck the tags in case they changed during release creation.
-  for (const tag of createdTags) {
-    const { data } = await octokit.repos.getCommit({
-      owner,
-      repo,
-      ref: `refs/tags/${tag}`,
-    });
-    if (data.sha !== commit) {
-      throw new Error(
-        `Tag ${tag} does not point to ${commit}. Publishing stopped.`
-      );
-    }
-  }
-
-  // One protected tag pins the entire batch, even if main advances.
-  const ref = createdTags[0];
+  // Start publish workflow once for all releases of the batch. It runs at the
+  // commit of the tag, so the batch is unaffected if main advances.
+  const [ref] = createdTags;
   if (ref) {
     try {
       await octokit.actions.createWorkflowDispatch({
@@ -278,20 +284,18 @@ async function createReleases() {
         ref,
       });
     } catch (error) {
-      console.error(
-        `Retry with: gh workflow run publish.yml --repo ${owner}/${repo} --ref ${ref}`
+      throw new Error(
+        `Could not start publish workflow. Retry with: gh workflow run publish.yml --repo ${owner}/${repo} --ref ${ref}`,
+        { cause: error }
       );
-      throw error;
     }
     console.log(
-      `Approve the release deployment after CI: https://github.com/${owner}/${repo}/actions/workflows/publish.yml`
+      `\n🚢 Started publish workflow. Approve the release once CI has passed: https://github.com/${owner}/${repo}/actions/workflows/publish.yml`
     );
   }
+
   console.log('\n✨ Done!');
 }
 
 // Run release creation script
-createReleases().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+createReleases();

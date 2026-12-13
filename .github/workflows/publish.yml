@@ -1,6 +1,6 @@
 name: Publish
 
-# The release script dispatches once for all tags on the same commit.
+# Dispatched once by the release script for all release tags of a commit
 on:
   workflow_dispatch:
 
@@ -13,24 +13,23 @@ permissions:
 
 jobs:
   prepare:
-    name: Find unpublished releases
+    name: Find unpublished packages
     runs-on: ubuntu-latest
     outputs:
-      packages: ${{ steps.releases.outputs.packages }}
+      packages: ${{ steps.packages.outputs.packages }}
     steps:
-      - name: Checkout repository with release tags
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Required to fetch the release tags
           fetch-depth: 0
           persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - name: Check GitHub releases and npm versions
-        id: releases
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Find unpublished packages
+        id: packages
         run: node scripts/src/prepare-publish.ts
 
   default_ci:
@@ -63,7 +62,7 @@ jobs:
           persist-credentials: false
       - name: Setup environment
         uses: $/.github/actions/environment
-      # The Solid 2 build is shipped as `@formisch/solid/v2`.
+      # The Solid 2 build is shipped as `@formisch/solid/v2`
       - name: Build Solid 2 library
         if: matrix.package.framework == 'solid'
         run: pnpm build

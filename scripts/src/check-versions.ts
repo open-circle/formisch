@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { getPackageInfos, getProjectRoot } from './utils';
+import { getPackageInfos, getProjectRoot } from './utils/index.ts';
 
 // Get the root directory
 const ROOT_DIR = getProjectRoot();

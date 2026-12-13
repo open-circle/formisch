@@ -1,7 +1,7 @@
-export type GitHubConfig = {
+export interface GitHubConfig {
   owner: string;
   repo: string;
-};
+}
 
 /**
  * Gets GitHub configuration from environment variables.

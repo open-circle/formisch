@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readPackageJson } from './readPackageJson';
+import { readPackageJson } from './readPackageJson.ts';
 
 /**
  * Package info type.
  */
-export type PackageInfo = {
+export interface PackageInfo {
   name: string;
   version: string;
   path: string;
-};
+}
 
 /**
  * Gets package information from all packages in a directory by scanning for package.json files.

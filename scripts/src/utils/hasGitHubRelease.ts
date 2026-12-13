@@ -1,5 +1,5 @@
-import { getGitHubClient } from './getGitHubClient';
-import { getGitHubConfig } from './getGitHubConfig';
+import { getGitHubClient } from './getGitHubClient.ts';
+import { getGitHubConfig } from './getGitHubConfig.ts';
 
 /**
  * Checks if a GitHub release already exists for a given tag.

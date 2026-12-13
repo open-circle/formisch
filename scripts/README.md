@@ -26,18 +26,16 @@ Run from a clean, up-to-date checkout of `main`.
 pnpm create-releases
 ```
 
-The script creates a GitHub release for each new public framework version with release notes. It then starts [Publish](https://github.com/open-circle/formisch/actions/workflows/publish.yml) once using the first new tag. If there are no new releases, it skips dispatch.
+Creates a GitHub release for each framework package whose version has no release yet. If any release was created, it starts the [Publish](https://github.com/open-circle/formisch/actions/workflows/publish.yml) workflow once for the whole batch.
 
-Publish checks all public framework releases tagged at that commit and skips versions already on npm. If any remain, CI runs once. Select **Review deployments** and approve the `release` environment for the batch. The packages publish in parallel.
+The workflow finds all framework packages with a release tag at the same commit and skips versions that are already on npm. Once CI has passed, select **Review deployments** and approve the `release` environment. The packages are then published in parallel.
 
-### Retry a batch
+#### Retry
 
-If release creation fails, fix the error and rerun `pnpm create-releases`. That covers the whole batch only if the rerun creates a release and all tags point to the same commit.
-
-Each Publish run covers one commit. If `main` advanced between attempts, the rerun covers the new commit. Start Publish once for each earlier commit with unpublished packages. If dispatch or publishing failed, or the rerun created no releases, use the same command. Replace `<tag>` with one release tag from the commit you want to publish.
+If release creation fails, fix the error and rerun `pnpm create-releases`. If the workflow fails or was not started, start it manually with any release tag of the batch.
 
 ```bash
 gh workflow run publish.yml --repo open-circle/formisch --ref <tag>
 ```
 
-Creating a release in the GitHub UI also requires a separate dispatch for its tag.
+A workflow run only covers the release tags at the commit of `<tag>`. If the tags of a batch are spread over several commits, start it once per commit. The same applies to tags and releases created by hand.
