@@ -3,6 +3,13 @@ import { appendFileSync } from 'node:fs';
 import { getFolderNames } from './utils/getFolderNames.ts';
 import { readPackageJson } from './utils/readPackageJson.ts';
 
+const { GITHUB_REPOSITORY, GH_TOKEN } = process.env;
+if (!GITHUB_REPOSITORY || !GH_TOKEN) {
+  throw new Error(
+    'GITHUB_REPOSITORY and GH_TOKEN are required to check releases.'
+  );
+}
+
 // Only consider releases tagged at the exact commit selected by the dispatch.
 const tags = new Set(
   execFileSync('git', ['tag', '--points-at', 'HEAD'], {
@@ -22,13 +29,29 @@ for (const framework of getFolderNames('frameworks')) {
     continue;
   }
 
-  // A tag alone is not a published GitHub release.
-  const draft = execFileSync(
-    'gh',
-    ['release', 'view', tag, '--json', 'isDraft', '--jq', '.isDraft'],
-    { encoding: 'utf8' }
-  ).trim();
-  if (draft !== 'false') {
+  // A tag may exist without a release. Skip only missing or draft releases.
+  const release = await fetch(
+    `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${encodeURIComponent(tag)}`,
+    { headers: { Authorization: `Bearer ${GH_TOKEN}` } }
+  );
+  if (release.status === 404) {
+    continue;
+  }
+  if (!release.ok) {
+    throw new Error(
+      `Failed to look up GitHub release ${tag}: ${release.status}`
+    );
+  }
+  const data = await release.json();
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('draft' in data) ||
+    typeof data.draft !== 'boolean'
+  ) {
+    throw new Error(`Invalid GitHub release response for ${tag}`);
+  }
+  if (data.draft) {
     continue;
   }
 

@@ -11,6 +11,7 @@ import {
   getProjectRoot,
   hasGitHubRelease,
   readPackageJson,
+  type ReleaseConfig,
 } from './utils/index.ts';
 
 // Load environment variables
@@ -139,11 +140,10 @@ async function createReleases() {
     `🔍 Found ${frameworks.length} framework(s): ${frameworks.join(', ')}\n`
   );
 
-  const createdTags: string[] = [];
+  const releases: ReleaseConfig[] = [];
   let skippedCount = 0;
-  let failedCount = 0;
 
-  // Process each framework release sequentially
+  // Collect the entire batch before creating any releases.
   for (const framework of frameworks) {
     // Create framework package path
     const frameworkPackagePath = path.join(
@@ -203,17 +203,37 @@ async function createReleases() {
       continue;
     }
 
-    // Finally, create GitHub release
-    const success = await createGitHubRelease({
+    releases.push({
       commit,
       tagName,
       releaseName: `v${frameworkPackage.version} (@formisch/${framework})`,
       body: releaseBody,
     });
+  }
 
-    // Track results of release creation
-    if (success) {
-      createdTags.push(tagName);
+  // GitHub ignores target_commitish for existing tags. Check the full batch
+  // before attaching a release to any of them.
+  if (releases.length) {
+    const tags = await octokit.paginate(octokit.repos.listTags, {
+      owner,
+      repo,
+      per_page: 100,
+    });
+    for (const { tagName } of releases) {
+      const tag = tags.find(({ name }) => name === tagName);
+      if (tag && tag.commit.sha !== commit) {
+        throw new Error(
+          `Tag ${tagName} does not point to ${commit}. No releases were created.`
+        );
+      }
+    }
+  }
+
+  const createdTags: string[] = [];
+  let failedCount = 0;
+  for (const release of releases) {
+    if (await createGitHubRelease(release)) {
+      createdTags.push(release.tagName);
     } else {
       failedCount++;
     }
@@ -233,9 +253,13 @@ async function createReleases() {
     );
   }
 
-  // GitHub ignores target_commitish if a tag already exists.
+  // Recheck the tags in case they changed during release creation.
   for (const tag of createdTags) {
-    const { data } = await octokit.repos.getCommit({ owner, repo, ref: tag });
+    const { data } = await octokit.repos.getCommit({
+      owner,
+      repo,
+      ref: `refs/tags/${tag}`,
+    });
     if (data.sha !== commit) {
       throw new Error(
         `Tag ${tag} does not point to ${commit}. Publishing stopped.`

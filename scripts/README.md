@@ -32,7 +32,9 @@ Publish checks all public framework releases tagged at that commit and skips ver
 
 ### Retry a batch
 
-If release creation fails, fix the error and rerun the script. If dispatch or publishing fails, start Publish again using any release tag from the batch. Replace `<tag>` with the actual tag.
+If release creation fails, fix the error and rerun `pnpm create-releases`. That covers the whole batch only if the rerun creates a release and all tags point to the same commit.
+
+Each Publish run covers one commit. If `main` advanced between attempts, the rerun covers the new commit. Start Publish once for each earlier commit with unpublished packages. If dispatch or publishing failed, or the rerun created no releases, use the same command. Replace `<tag>` with one release tag from the commit you want to publish.
 
 ```bash
 gh workflow run publish.yml --repo open-circle/formisch --ref <tag>
