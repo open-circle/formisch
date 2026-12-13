@@ -3,12 +3,12 @@ import fs from 'node:fs';
 /**
  * Package JSON type.
  */
-export type PackageJson = {
+export interface PackageJson {
   name: string;
   version: string;
   description?: string;
   private?: boolean;
-};
+}
 
 /**
  * Reads and parses a package.json file.

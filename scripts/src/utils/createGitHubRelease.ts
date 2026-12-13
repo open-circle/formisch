@@ -1,16 +1,15 @@
-import { getGitHubClient } from './getGitHubClient';
-import { getGitHubConfig } from './getGitHubConfig';
+import { getGitHubClient } from './getGitHubClient.ts';
+import { getGitHubConfig } from './getGitHubConfig.ts';
 
 /**
  * Release config type.
  */
-export type ReleaseConfig = {
-  packageName: string;
-  version: string;
+export interface ReleaseConfig {
+  commit: string;
   tagName: string;
   releaseName: string;
   body: string;
-};
+}
 
 /**
  * Creates a GitHub release.
@@ -29,6 +28,7 @@ export async function createGitHubRelease(
       owner,
       repo,
       tag_name: releaseConfig.tagName,
+      target_commitish: releaseConfig.commit,
       name: releaseConfig.releaseName,
       body: releaseConfig.body,
       draft: false,
