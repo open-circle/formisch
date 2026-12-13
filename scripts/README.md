@@ -26,7 +26,7 @@ Run from a clean, up-to-date checkout of `main`.
 pnpm create-releases
 ```
 
-Creates a GitHub release for each framework package whose version has no release yet. If any release was created, it starts the [Publish](https://github.com/open-circle/formisch/actions/workflows/publish.yml) workflow once for the whole batch.
+Creates a GitHub release for each public framework package whose version has a changelog entry but no release yet. If any release was created, it starts the [Publish](https://github.com/open-circle/formisch/actions/workflows/publish.yml) workflow once for the whole batch.
 
 The workflow finds all framework packages with a release tag at the same commit and skips versions that are already on npm. Once CI has passed, select **Review deployments** and approve the `release` environment. The packages are then published in parallel.
 
