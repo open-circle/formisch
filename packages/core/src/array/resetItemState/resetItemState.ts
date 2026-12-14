@@ -75,7 +75,7 @@ export function resetItemState(
         // Tuples have a fixed number of children that the schema cannot
         // recreate (no `item`), so they keep them even when the input is
         // nullish, just like `initializeFieldStore`
-        const isTuple = internalFieldStore.schema.type !== 'array';
+        const isTuple = internalFieldStore.schema.kind !== 'array';
 
         // If input is provided or store is a tuple, (re)create items with IDs
         if (input || isTuple) {

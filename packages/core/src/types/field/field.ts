@@ -1,5 +1,10 @@
 import type { Path } from '../path/index.ts';
-import type { Schema } from '../schema/index.ts';
+import type {
+  ArraySchemaNode,
+  ObjectSchemaNode,
+  TupleSchemaNode,
+  ValueSchemaNode,
+} from '../schema/index.ts';
 import type { Signal } from '../signal/index.ts';
 
 /**
@@ -27,9 +32,13 @@ export interface InternalBaseStore {
    */
   path: Path;
   /**
-   * The schema of the field.
+   * The schema node of the field.
    */
-  schema: Schema;
+  schema:
+    | ArraySchemaNode
+    | ObjectSchemaNode
+    | TupleSchemaNode
+    | ValueSchemaNode;
   /**
    * Whether the schema is wrapped in a nullish schema.
    *
@@ -85,6 +94,10 @@ export interface InternalArrayStore extends InternalBaseStore {
    * The kind of field store.
    */
   kind: 'array';
+  /**
+   * The schema node of the field.
+   */
+  schema: ArraySchemaNode | TupleSchemaNode;
 
   /**
    * The children of the array field.
@@ -142,6 +155,10 @@ export interface InternalObjectStore extends InternalBaseStore {
    */
   kind: 'object';
   /**
+   * The schema node of the field.
+   */
+  schema: ObjectSchemaNode;
+  /**
    * The children of the object field.
    */
   children: Record<string, InternalFieldStore>;
@@ -177,6 +194,10 @@ export interface InternalValueStore extends InternalBaseStore {
    * The kind of field store.
    */
   kind: 'value';
+  /**
+   * The schema node of the field.
+   */
+  schema: ValueSchemaNode;
 
   /**
    * The initial input of the value field.

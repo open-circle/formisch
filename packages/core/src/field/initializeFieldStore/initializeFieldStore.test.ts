@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { describe, expect, test } from 'vitest';
-import { createTestStore } from '../../vitest/index.ts';
+import { createTestStore, findFunctionPaths } from '../../vitest/index.ts';
 
 describe('initializeFieldStore', () => {
   describe('value fields', () => {
@@ -518,6 +518,76 @@ describe('initializeFieldStore', () => {
           v.object({ data: v.objectWithRest({ a: v.string() }, v.number()) })
         );
       }).toThrow('"object_with_rest" schema is not supported');
+    });
+
+    test('should throw for lazy schema without getter', () => {
+      // Hint: Qwik passes a JSON copy of the schema, which drops the getter
+      const schema = JSON.parse(
+        JSON.stringify(v.object({ name: v.lazy(() => v.string()) }))
+      ) as v.ObjectSchema<v.ObjectEntries, undefined>;
+      expect(() => {
+        createTestStore(schema);
+      }).toThrow('"lazy" schema is not supported');
+    });
+  });
+
+  describe('default values', () => {
+    test('should use static default as initial input', () => {
+      const store = createTestStore(
+        v.object({ name: v.optional(v.string(), 'foo') })
+      );
+      expect(store.children.name.input.value).toBe('foo');
+    });
+
+    test('should evaluate dynamic default for each form', () => {
+      let count = 0;
+      const schema = v.object({ count: v.optional(v.number(), () => ++count) });
+      expect(createTestStore(schema).children.count.input.value).toBe(1);
+      expect(createTestStore(schema).children.count.input.value).toBe(2);
+    });
+
+    test('should prefer initial input over default', () => {
+      const store = createTestStore(
+        v.object({ name: v.optional(v.string(), 'foo') }),
+        { initialInput: { name: 'bar' } }
+      );
+      expect(store.children.name.input.value).toBe('bar');
+    });
+  });
+
+  describe('JSON copy of schema', () => {
+    // Hint: Qwik passes a JSON copy of the schema and serializes the form
+    // store, which fails if the store holds a plain function
+    test('should keep schema nodes of field stores free of functions', () => {
+      const schema = JSON.parse(
+        JSON.stringify(
+          v.object({
+            name: v.optional(v.string(), 'foo'),
+            date: v.optional(v.date(), () => new Date()),
+            user: v.nullish(v.object({ age: v.optional(v.number()) })),
+            items: v.array(
+              v.lazy(() => v.object({ label: v.optional(v.string()) }))
+            ),
+          })
+        )
+      ) as v.ObjectSchema<v.ObjectEntries, undefined>;
+      const store = createTestStore(schema);
+      const schemas: unknown[] = [];
+      const collectSchemas = (fieldStore: {
+        schema: unknown;
+        children?: unknown;
+      }): void => {
+        schemas.push(fieldStore.schema);
+        if (fieldStore.children) {
+          for (const child of Object.values(fieldStore.children)) {
+            collectSchemas(child);
+          }
+        }
+      };
+      collectSchemas(store);
+      expect(schemas).toHaveLength(6);
+      expect(findFunctionPaths(schemas)).toStrictEqual([]);
+      expect(store.children.name.input.value).toBe('foo');
     });
   });
 

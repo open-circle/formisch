@@ -1,49 +1,12 @@
-import * as v from 'valibot';
-import { createId, createSignal, framework } from '../../framework/index.ts';
+import { createId, createSignal } from '../../framework/index.ts';
 import type {
   EmptyInput,
   FieldElement,
   InternalFieldStore,
   InternalFormStore,
   Path,
+  SchemaNode,
 } from '../../types/index.ts';
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
-export type FieldSchema =
-  | v.ArraySchema<
-      v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>,
-      v.ErrorMessage<v.ArrayIssue> | undefined
-    >
-  | v.BooleanSchema<any>
-  | v.DateSchema<any>
-  | v.ExactOptionalSchema<any, any>
-  | v.IntersectSchema<any, any>
-  | v.LazySchema<any>
-  | v.LooseObjectSchema<any, any>
-  | v.LooseTupleSchema<any, any>
-  | v.NonNullableSchema<any, any>
-  | v.NonNullishSchema<any, any>
-  | v.NonOptionalSchema<any, any>
-  | v.NullableSchema<any, any>
-  | v.NullishSchema<any, any>
-  | v.NumberSchema<any>
-  | v.ObjectSchema<v.ObjectEntries, v.ErrorMessage<v.ObjectIssue> | undefined>
-  | v.ObjectWithRestSchema<
-      v.ObjectEntries,
-      v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>,
-      v.ErrorMessage<v.ObjectWithRestIssue> | undefined
-    >
-  | v.OptionalSchema<any, any>
-  | v.PromiseSchema<any>
-  | v.RecordSchema<any, any, any>
-  | v.StrictObjectSchema<any, any>
-  | v.StrictTupleSchema<any, any>
-  | v.StringSchema<any>
-  | v.TupleSchema<v.TupleItems, v.ErrorMessage<v.TupleIssue> | undefined>
-  | v.TupleWithRestSchema<any, any, any>
-  | v.UndefinedableSchema<any, any>
-  | v.UnionSchema<any, any>
-  | v.VariantSchema<any, any, any>;
 
 /**
  * Initializes a field store recursively based on the schema structure. Handles
@@ -52,7 +15,7 @@ export type FieldSchema =
  *
  * @param internalFormStore The form store providing the empty input config.
  * @param internalFieldStore The partial field store to initialize.
- * @param schema The Valibot schema defining the field structure.
+ * @param schema The schema node defining the field structure.
  * @param initialInput The initial input value.
  * @param path The path to the field in the form.
  * @param nullish Whether the schema is wrapped in a nullish schema.
@@ -60,73 +23,43 @@ export type FieldSchema =
 export function initializeFieldStore(
   internalFormStore: InternalFormStore,
   internalFieldStore: Partial<InternalFieldStore>,
-  schema: FieldSchema,
+  schema: SchemaNode,
   initialInput: unknown,
   path: Path,
   nullish = false
 ): void {
   // If schema is unsupported, throw error
-  if (
-    (framework === 'qwik' && schema.type === 'lazy') ||
-    schema.type === 'object_with_rest' ||
-    schema.type === 'record' ||
-    schema.type === 'tuple_with_rest' ||
-    schema.type === 'promise'
-  ) {
+  if (schema.kind === 'unsupported') {
     throw new Error(`"${schema.type}" schema is not supported`);
 
     // Otherwise, if schema is lazy, unwrap and initialize
-  } else if (schema.type === 'lazy') {
+  } else if (schema.kind === 'lazy') {
     initializeFieldStore(
       internalFormStore,
       internalFieldStore,
-      schema.getter(undefined),
+      schema.getter(),
       initialInput,
       path,
       nullish
     );
 
     // Otherwise, if schema is nullish wrapper, unwrap and initialize
-  } else if (
-    schema.type === 'exact_optional' ||
-    schema.type === 'nullable' ||
-    schema.type === 'nullish' ||
-    schema.type === 'optional' ||
-    schema.type === 'undefinedable'
-  ) {
+  } else if (schema.kind === 'nullish') {
     initializeFieldStore(
       internalFormStore,
       internalFieldStore,
       schema.wrapped,
-      initialInput === undefined ? v.getDefault(schema) : initialInput,
+      initialInput !== undefined
+        ? initialInput
+        : typeof schema.default === 'function'
+          ? schema.default()
+          : schema.default,
       path,
       true
     );
 
-    // Otherwise, if schema is non-nullish wrapper, unwrap and initialize
-  } else if (
-    schema.type === 'non_nullable' ||
-    schema.type === 'non_nullish' ||
-    schema.type === 'non_optional'
-  ) {
-    // Forward the nullish flag so an outer optional or nullable wrapper still
-    // keeps the field at `undefined`/`null` instead of its empty input (e.g.
-    // `v.optional(v.nonOptional(v.string()))`)
-    initializeFieldStore(
-      internalFormStore,
-      internalFieldStore,
-      schema.wrapped,
-      initialInput,
-      path,
-      nullish
-    );
-
     // Otherwise, if schema has options, initialize for each option
-  } else if (
-    schema.type === 'intersect' ||
-    schema.type === 'union' ||
-    schema.type === 'variant'
-  ) {
+  } else if (schema.kind === 'options') {
     // Initialize field store for each schema option
     // Hint: Options share a single field store per key, so per-branch metadata
     // (`schema`, `kind`, `isNullish`) is approximated last-write-wins. A key
@@ -170,12 +103,7 @@ export function initializeFieldStore(
     internalFieldStore.isDirty = createSignal(false);
 
     // If schema is array or tuple, initialize as array field
-    if (
-      schema.type === 'array' ||
-      schema.type === 'loose_tuple' ||
-      schema.type === 'strict_tuple' ||
-      schema.type === 'tuple'
-    ) {
+    if (schema.kind === 'array' || schema.kind === 'tuple') {
       // If already initialized as different kind, throw error
       if (internalFieldStore.kind && internalFieldStore.kind !== 'array') {
         throw new Error(
@@ -192,7 +120,7 @@ export function initializeFieldStore(
         internalFieldStore.children ??= [];
 
         // If schema is dynamic array, initialize children from input
-        if (schema.type === 'array') {
+        if (schema.kind === 'array') {
           // If initial input provided, initialize children
           if (initialInput) {
             // Initialize child for each input item
@@ -210,7 +138,7 @@ export function initializeFieldStore(
               initializeFieldStore(
                 internalFormStore,
                 internalFieldStore.children[index],
-                schema.item as FieldSchema,
+                schema.item,
                 // @ts-expect-error
                 initialInput[index],
                 [...path, index]
@@ -230,7 +158,7 @@ export function initializeFieldStore(
             initializeFieldStore(
               internalFormStore,
               internalFieldStore.children[index],
-              schema.items[index] as FieldSchema,
+              schema.items[index],
               // @ts-expect-error
               initialInput?.[index],
               [...path, index]
@@ -253,11 +181,7 @@ export function initializeFieldStore(
       }
 
       // Otherwise, if schema is object, initialize as object field
-    } else if (
-      schema.type === 'loose_object' ||
-      schema.type === 'object' ||
-      schema.type === 'strict_object'
-    ) {
+    } else if (schema.kind === 'object') {
       // If already initialized as different kind, throw error
       if (internalFieldStore.kind && internalFieldStore.kind !== 'object') {
         throw new Error(
@@ -283,7 +207,7 @@ export function initializeFieldStore(
           initializeFieldStore(
             internalFormStore,
             internalFieldStore.children[key],
-            schema.entries[key] as FieldSchema,
+            schema.entries[key],
             // @ts-expect-error
             initialInput?.[key],
             [...path, key]

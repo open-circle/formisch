@@ -34,7 +34,7 @@ function setNestedInput(
     // instead of growing them (they have no `item` schema to initialize
     // additional children, unlike dynamic arrays)
     const length =
-      internalFieldStore.schema.type === 'array'
+      internalFieldStore.schema.kind === 'array'
         ? (arrayInput as unknown[]).length
         : internalFieldStore.children.length;
 
